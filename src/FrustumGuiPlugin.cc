@@ -4,10 +4,12 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <utility>
 
 #include <QMetaObject>
+#include <QColor>
 #include <QQmlContext>
 
 #include <gz/common/Console.hh>
@@ -46,6 +48,12 @@ std::string ColorKey(const gz::math::Color &_color)
   return stream.str();
 }
 
+QString ColorHex(const gz::math::Color &_color)
+{
+  return QColor::fromRgbF(
+      _color.R(), _color.G(), _color.B(), _color.A()).name(QColor::HexRgb);
+}
+
 constexpr double kPi = 3.14159265358979323846;
 
 double HorizontalFov(const FrustumParameters &_params)
@@ -60,6 +68,25 @@ double HorizontalFov(const FrustumParameters &_params)
 double RadiansToDegrees(double _radians)
 {
   return _radians * 180.0 / kPi;
+}
+
+double CylinderDiameter(double _lineWidth)
+{
+  return std::max(0.0025, 0.005 * _lineWidth);
+}
+
+gz::math::Pose3d EdgePose(
+    const gz::math::Vector3d &_start,
+    const gz::math::Vector3d &_end)
+{
+  const auto direction = _end - _start;
+  const auto length = direction.Length();
+  if (length <= std::numeric_limits<double>::epsilon())
+    return gz::math::Pose3d(_start, gz::math::Quaterniond::Identity);
+
+  gz::math::Quaterniond rotation;
+  rotation.From2Axes(gz::math::Vector3d::UnitZ, direction / length);
+  return gz::math::Pose3d((_start + _end) * 0.5, rotation);
 }
 }  // namespace
 
@@ -111,6 +138,58 @@ void FrustumGuiPlugin::SetCameraChecked(qulonglong _entity, bool _checked)
     {
       iter->second.checked = _checked;
       iter->second.snapshot.visible = _checked;
+      changed = true;
+    }
+  }
+
+  if (changed)
+    this->QueueCameraListRefresh();
+}
+
+void FrustumGuiPlugin::SetCameraColor(
+    qulonglong _entity, const QString &_color)
+{
+  const QColor qColor(_color);
+  if (!qColor.isValid())
+    return;
+
+  bool changed = false;
+  {
+    std::lock_guard<std::mutex> lock(this->mutex);
+    auto iter = this->cameras.find(static_cast<ignition::gazebo::Entity>(_entity));
+    if (iter == this->cameras.end())
+      return;
+
+    const auto nextColor = gz::math::Color(
+        qColor.redF(), qColor.greenF(), qColor.blueF(),
+        iter->second.snapshot.color.A());
+    if (iter->second.snapshot.color != nextColor)
+    {
+      iter->second.snapshot.color = nextColor;
+      iter->second.snapshot.geometryRevision++;
+      changed = true;
+    }
+  }
+
+  if (changed)
+    this->QueueCameraListRefresh();
+}
+
+void FrustumGuiPlugin::SetCameraLineWidth(
+    qulonglong _entity, double _lineWidth)
+{
+  const double clamped = std::clamp(_lineWidth, 1.0, 10.0);
+
+  bool changed = false;
+  {
+    std::lock_guard<std::mutex> lock(this->mutex);
+    auto iter = this->cameras.find(static_cast<ignition::gazebo::Entity>(_entity));
+    if (iter == this->cameras.end())
+      return;
+
+    if (std::abs(iter->second.snapshot.lineWidth - clamped) > 1e-9)
+    {
+      iter->second.snapshot.lineWidth = clamped;
       changed = true;
     }
   }
@@ -285,9 +364,11 @@ void FrustumGuiPlugin::OnPreRender()
 
     if (cameraState.renderedGeometryRevision !=
             cameraState.snapshot.geometryRevision ||
-        cameraState.renderedColorKey != ColorKey(cameraState.snapshot.color))
+        cameraState.renderedColorKey != ColorKey(cameraState.snapshot.color) ||
+        std::abs(cameraState.renderedLineWidth -
+                 cameraState.snapshot.lineWidth) > 1e-9)
     {
-      this->RebuildMarker(cameraState);
+      this->UpdateEdgeVisuals(cameraState);
     }
 
     if (cameraState.visual)
@@ -310,7 +391,8 @@ void FrustumGuiPlugin::ResetVisuals()
       if (cameraState.visual)
         this->scene->DestroyVisual(cameraState.visual, true);
       cameraState.visual.reset();
-      cameraState.marker.reset();
+      cameraState.material.reset();
+      cameraState.edgeVisuals.clear();
       cameraState.renderedGeometryRevision = 0;
       cameraState.renderedColorKey.clear();
       cameraState.markerCreationFailed = false;
@@ -353,7 +435,8 @@ bool FrustumGuiPlugin::EnsureScene()
         if (cameraState.visual)
           this->scene->DestroyVisual(cameraState.visual, true);
         cameraState.visual.reset();
-        cameraState.marker.reset();
+        cameraState.material.reset();
+        cameraState.edgeVisuals.clear();
         cameraState.renderedGeometryRevision = 0;
         cameraState.renderedColorKey.clear();
         cameraState.markerCreationFailed = false;
@@ -389,10 +472,11 @@ bool FrustumGuiPlugin::EnsureRenderObjects(CameraState &_cameraState)
       return false;
     }
 
-    _cameraState.marker = this->scene->CreateMarker();
-    if (!_cameraState.marker)
+    _cameraState.material = this->scene->CreateMaterial(
+        "FrustumGuiPluginMaterial_" + std::to_string(_cameraState.entity));
+    if (!_cameraState.material)
     {
-      ignerr << "[FrustumGuiPlugin] Failed to create marker for camera ["
+      ignerr << "[FrustumGuiPlugin] Failed to create material for camera ["
              << _cameraState.name << "]." << std::endl;
       this->scene->DestroyVisual(_cameraState.visual, true);
       _cameraState.visual.reset();
@@ -400,35 +484,83 @@ bool FrustumGuiPlugin::EnsureRenderObjects(CameraState &_cameraState)
       return false;
     }
 
-    _cameraState.marker->SetType(ignition::rendering::MT_LINE_LIST);
-    _cameraState.marker->SetLayer(0);
-    _cameraState.visual->AddGeometry(_cameraState.marker);
+    _cameraState.material->SetLightingEnabled(false);
+    _cameraState.material->SetCastShadows(false);
+    _cameraState.material->SetReceiveShadows(false);
     this->scene->RootVisual()->AddChild(_cameraState.visual);
   }
 
-  return _cameraState.visual != nullptr && _cameraState.marker != nullptr;
+  return _cameraState.visual != nullptr && _cameraState.material != nullptr;
 }
 
-void FrustumGuiPlugin::RebuildMarker(CameraState &_cameraState)
+void FrustumGuiPlugin::UpdateEdgeVisuals(CameraState &_cameraState)
 {
-  if (!_cameraState.marker)
+  if (!_cameraState.visual || !_cameraState.material || !this->scene)
     return;
 
   const auto points = BuildFrustumLineList(_cameraState.snapshot.geometry);
-  if (points.empty())
+  if (points.empty() || points.size() % 2 != 0u)
   {
     ignerr << "[FrustumGuiPlugin] Frustum geometry build failed for camera ["
            << _cameraState.name << "]." << std::endl;
     return;
   }
 
-  _cameraState.marker->ClearPoints();
-  for (const auto &point : points)
-    _cameraState.marker->AddPoint(point, _cameraState.snapshot.color);
+  const auto color = _cameraState.snapshot.color;
+  _cameraState.material->SetAmbient(color);
+  _cameraState.material->SetDiffuse(color);
+  _cameraState.material->SetEmissive(color);
+  _cameraState.material->SetTransparency(1.0 - color.A());
+
+  const std::size_t edgeCount = points.size() / 2u;
+  while (_cameraState.edgeVisuals.size() < edgeCount)
+  {
+    const auto edgeIndex = _cameraState.edgeVisuals.size();
+    auto edgeVisual = this->scene->CreateVisual(
+        "FrustumGuiPluginEdge_" + std::to_string(_cameraState.entity) +
+        "_" + std::to_string(edgeIndex));
+    if (!edgeVisual)
+    {
+      ignerr << "[FrustumGuiPlugin] Failed to create edge visual for camera ["
+             << _cameraState.name << "]." << std::endl;
+      return;
+    }
+
+    auto cylinder = this->scene->CreateCylinder();
+    if (!cylinder)
+    {
+      ignerr << "[FrustumGuiPlugin] Failed to create cylinder for camera ["
+             << _cameraState.name << "]." << std::endl;
+      this->scene->DestroyVisual(edgeVisual, true);
+      return;
+    }
+
+    edgeVisual->AddGeometry(cylinder);
+    edgeVisual->SetMaterial(_cameraState.material, false);
+    _cameraState.visual->AddChild(edgeVisual);
+    _cameraState.edgeVisuals.push_back(edgeVisual);
+  }
+
+  for (std::size_t i = edgeCount; i < _cameraState.edgeVisuals.size(); ++i)
+    _cameraState.edgeVisuals[i]->SetVisible(false);
+
+  const auto diameter = CylinderDiameter(_cameraState.snapshot.lineWidth);
+  for (std::size_t i = 0; i < edgeCount; ++i)
+  {
+    auto &edgeVisual = _cameraState.edgeVisuals[i];
+    const auto &start = points[i * 2u];
+    const auto &end = points[i * 2u + 1u];
+    const auto length = (end - start).Length();
+
+    edgeVisual->SetLocalPose(EdgePose(start, end));
+    edgeVisual->SetLocalScale(diameter, diameter, length);
+    edgeVisual->SetVisible(length > 0.0);
+  }
 
   _cameraState.renderedGeometryRevision =
       _cameraState.snapshot.geometryRevision;
-  _cameraState.renderedColorKey = ColorKey(_cameraState.snapshot.color);
+  _cameraState.renderedColorKey = ColorKey(color);
+  _cameraState.renderedLineWidth = _cameraState.snapshot.lineWidth;
 }
 
 bool FrustumGuiPlugin::UpdateSnapshotFromEntity(
@@ -457,7 +589,14 @@ bool FrustumGuiPlugin::UpdateSnapshotFromEntity(
   Snapshot newSnapshot;
   newSnapshot.valid = true;
   newSnapshot.visible = cameraState.checked;
-  newSnapshot.color = this->config.color;
+  newSnapshot.color = cameraState.snapshot.color;
+  if (newSnapshot.color == gz::math::Color(1.0f, 0.0f, 0.0f, 0.8f) &&
+      cameraState.snapshot.geometryRevision == 0)
+  {
+    newSnapshot.color = this->config.color;
+  }
+  newSnapshot.lineWidth = cameraState.snapshot.lineWidth > 0.0
+      ? cameraState.snapshot.lineWidth : 10.0;
   newSnapshot.geometry = this->config.geometry;
   newSnapshot.resolvedName = name ? name->Data() : std::to_string(_entity);
   gz::math::Pose3d cameraPose = gz::math::Pose3d::Zero;
@@ -655,6 +794,8 @@ QVariantList FrustumGuiPlugin::BuildCameraListLocked() const
     std::string name;
     std::string topic;
     bool checked;
+    QString color;
+    double lineWidth;
     double hfov;
     double vfov;
     double aspectRatio;
@@ -673,6 +814,8 @@ QVariantList FrustumGuiPlugin::BuildCameraListLocked() const
           cameraState.name,
           cameraState.topic,
           cameraState.checked,
+          ColorHex(cameraState.snapshot.color),
+          cameraState.snapshot.lineWidth,
           RadiansToDegrees(HorizontalFov(geometry)),
           RadiansToDegrees(VerticalFov(geometry)),
           geometry.aspectRatio,
@@ -698,6 +841,8 @@ QVariantList FrustumGuiPlugin::BuildCameraListLocked() const
     row.insert("name", QString::fromStdString(camera.name));
     row.insert("topic", QString::fromStdString(camera.topic));
     row.insert("checked", camera.checked);
+    row.insert("color", camera.color);
+    row.insert("lineWidth", camera.lineWidth);
     row.insert("hfov", camera.hfov);
     row.insert("vfov", camera.vfov);
     row.insert("aspectRatio", camera.aspectRatio);

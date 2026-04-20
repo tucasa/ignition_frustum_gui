@@ -2,6 +2,7 @@
 #define FRUSTUM_GUI_PLUGIN_FRUSTUMGUIPLUGIN_HH_
 
 #include <QObject>
+#include <QString>
 #include <QVariantList>
 
 #include <map>
@@ -16,7 +17,7 @@
 #include <gz/sim/gui/GuiSystem.hh>
 #include <gz/math/Color.hh>
 #include <gz/math/Pose3.hh>
-#include <gz/rendering/Marker.hh>
+#include <gz/rendering/Material.hh>
 #include <gz/rendering/Scene.hh>
 #include <gz/rendering/Visual.hh>
 #include <gz/sim/Entity.hh>
@@ -38,6 +39,10 @@ class FrustumGuiPlugin : public ignition::gazebo::GuiSystem
   public: int CameraCount() const;
   public: Q_INVOKABLE QVariantMap CameraAt(int _index) const;
   public: Q_INVOKABLE void SetCameraChecked(qulonglong _entity, bool _checked);
+  public: Q_INVOKABLE void SetCameraColor(
+      qulonglong _entity, const QString &_color);
+  public: Q_INVOKABLE void SetCameraLineWidth(
+      qulonglong _entity, double _lineWidth);
 
   protected: void LoadConfig(const tinyxml2::XMLElement *_pluginElem) override;
 
@@ -79,6 +84,7 @@ class FrustumGuiPlugin : public ignition::gazebo::GuiSystem
     gz::math::Pose3d worldPose{gz::math::Pose3d::Zero};
     FrustumParameters geometry;
     gz::math::Color color{1.0f, 0.0f, 0.0f, 0.8f};
+    double lineWidth{10.0};
     std::string resolvedName;
     std::size_t geometryRevision{0};
   };
@@ -91,10 +97,12 @@ class FrustumGuiPlugin : public ignition::gazebo::GuiSystem
     bool checked{false};
     Snapshot snapshot;
     ignition::rendering::VisualPtr visual;
-    ignition::rendering::MarkerPtr marker;
+    ignition::rendering::MaterialPtr material;
+    std::vector<ignition::rendering::VisualPtr> edgeVisuals;
     bool markerCreationFailed{false};
     std::size_t renderedGeometryRevision{0};
     std::string renderedColorKey;
+    double renderedLineWidth{10.0};
   };
 
   private: void InstallEventFilters();
@@ -102,7 +110,7 @@ class FrustumGuiPlugin : public ignition::gazebo::GuiSystem
   private: void ResetVisuals();
   private: bool EnsureScene();
   private: bool EnsureRenderObjects(CameraState &_cameraState);
-  private: void RebuildMarker(CameraState &_cameraState);
+  private: void UpdateEdgeVisuals(CameraState &_cameraState);
   private: bool UpdateSnapshotFromEntity(
       ignition::gazebo::Entity _entity,
       const ignition::gazebo::EntityComponentManager &_ecm);

@@ -45,8 +45,9 @@ Rectangle {
 
             delegate: Rectangle {
               required property var modelData
+              readonly property var cameraData: modelData
               width: listColumn.width
-              height: topicText.visible ? 112 : 92
+              height: topicText.visible ? 156 : 136
               radius: 6
               color: "#f9fafb"
               border.width: 1
@@ -111,8 +112,105 @@ Rectangle {
                   "  far: " + Number(modelData.farClip).toFixed(3)
               }
 
+              Row {
+                x: 38
+                y: topicText.visible ? 98 : 74
+                spacing: 6
+
+                Repeater {
+                  model: [
+                    "#ef4444", "#f59e0b", "#10b981",
+                    "#3b82f6", "#8b5cf6", "#111827"
+                  ]
+
+                  delegate: Rectangle {
+                    readonly property string swatchColor: modelData
+                    width: 18
+                    height: 18
+                    radius: 9
+                    color: swatchColor
+                    border.width: swatchColor === cameraData.color ? 3 : 1
+                    border.color: swatchColor === cameraData.color
+                      ? "#111827" : "#d1d5db"
+
+                    MouseArea {
+                      anchors.fill: parent
+                      onClicked: FrustumGuiPlugin.SetCameraColor(
+                          cameraData.entity, swatchColor)
+                    }
+                  }
+                }
+              }
+
+              Row {
+                x: 38
+                y: topicText.visible ? 122 : 98
+                spacing: 8
+
+                Text {
+                  text: "width"
+                  color: "#4b5563"
+                  font.pixelSize: 12
+                }
+
+                Rectangle {
+                  width: 22
+                  height: 22
+                  radius: 4
+                  color: "#ffffff"
+                  border.width: 1
+                  border.color: "#cbd5e1"
+
+                  Text {
+                    anchors.centerIn: parent
+                    text: "-"
+                    color: "#111827"
+                    font.pixelSize: 14
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    onClicked: FrustumGuiPlugin.SetCameraLineWidth(
+                        modelData.entity, Number(modelData.lineWidth) - 1)
+                  }
+                }
+
+                Text {
+                  text: Number(modelData.lineWidth).toFixed(0)
+                  color: "#111827"
+                  font.pixelSize: 12
+                  width: 16
+                  horizontalAlignment: Text.AlignHCenter
+                }
+
+                Rectangle {
+                  width: 22
+                  height: 22
+                  radius: 4
+                  color: "#ffffff"
+                  border.width: 1
+                  border.color: "#cbd5e1"
+
+                  Text {
+                    anchors.centerIn: parent
+                    text: "+"
+                    color: "#111827"
+                    font.pixelSize: 14
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    onClicked: FrustumGuiPlugin.SetCameraLineWidth(
+                        modelData.entity, Number(modelData.lineWidth) + 1)
+                  }
+                }
+              }
+
               MouseArea {
-                anchors.fill: parent
+                x: 0
+                y: 0
+                width: parent.width
+                height: topicText.visible ? 94 : 70
                 onClicked: FrustumGuiPlugin.SetCameraChecked(
                     modelData.entity, !modelData.checked)
               }

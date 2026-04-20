@@ -17,8 +17,9 @@ Gazebo Fortress 上で動作する GUI plugin を実装し、指定したカメ�
 
 - Gazebo Fortress
 - GUI plugin
-- ignition::rendering::Marker の MT_LINE_LIST による描画
+- 3D GUI scene 上での frustum wireframe 描画
 - 複数カメラの一覧表示と個別 ON/OFF
+- GUI からの色変更と幅変更
 - 3D GUI scene 上での表示
 
 ### 2.2 非対象
@@ -64,6 +65,7 @@ Gazebo Fortress 上で動作する GUI plugin を実装し、指定したカメ�
 - `camera` と `rgbd_camera` を少なくともサポートすること
 - 各カメラごとに表示 ON / OFF を切り替えられること
 - 各カメラについて camera 名と topic 名を表示できること
+- 各カメラについて色と幅を GUI 上から変更できること
 - 指定対象が見つからない場合、クラッシュせず無効状態で待機すること
 - 対象未検出時はログ出力を行うこと
 
@@ -79,6 +81,7 @@ Gazebo Fortress 上で動作する GUI plugin を実装し、指定したカメ�
   - カメラ SDF 情報
 - vertical FOV が入力された場合、内部で描画用寸法に変換できること
 - GUI 上で hfov / vfov / aspect ratio / near / far を参照できること
+- GUI 上で現在の色と幅を参照・変更できること
 - 不正値は reject すること
   - near <= 0
   - far <= near
@@ -96,9 +99,10 @@ Gazebo Fortress 上で動作する GUI plugin を実装し、指定したカメ�
 
 ### 4.5 描画
 
-- 描画には Marker の MT_LINE_LIST を使用すること
-- 1 カメラあたり 1 個の Marker で Frustum 全辺を表現すること
-- 線分点列は更新可能であること
+- Frustum の 12 辺を scene 上の edge geometry で表現すること
+- 各 edge は色変更を反映できること
+- 各 edge は幅変更を反映できること
+- 線分姿勢と長さは更新可能であること
 - 色・透明度を設定可能であること
 - 表示 ON/OFF を切り替え可能であること
 
@@ -107,13 +111,13 @@ Gazebo Fortress 上で動作する GUI plugin を実装し、指定したカメ�
 - Frustum は GUI の render loop 内で更新すること
 - カメラ pose の変化に追従すること
 - パラメータが変化した場合は Frustum 形状を再計算すること
-- 必要以上に毎フレーム再生成せず、可能な限り既存 Marker を再利用すること
+- 必要以上に毎フレーム再生成せず、可能な限り既存 edge visual を再利用すること
 
 ### 4.7 エラーハンドリング
 
 - scene 未取得時は何もしないこと
 - カメラ未取得時は何もしないこと
-- Marker 生成失敗時はログを出して機能停止すること
+- edge visual / material 生成失敗時はログを出して機能停止すること
 - 異常系でも Gazebo GUI を落とさないこと
 
 ## 5. 非機能要件
@@ -162,6 +166,7 @@ GUI 運用として少なくとも以下を扱えること。
 - aspect_ratio
 - color
 - alpha
+- line_width
 - frame_convention
 - pose_offset
 
@@ -211,12 +216,13 @@ fh = fw / aspect
 ## 9. GUI 振る舞い要件
 
 - 初回 render 時に scene を探索すること
-- scene が有効化されてから Marker を生成すること
+- scene が有効化されてから描画用 edge visual を生成すること
 - 表示は GUI カメラではなく、対象センサカメラに追従すること
 - GUI 上でユーザーが視点を動かしても Frustum 自体の pose は変化しないこと
 - plugin が無効化されたら描画を消すこと
 - GUI サイドパネルにカメラ一覧を表示すること
 - ユーザー操作でカメラごとの描画を即時切り替えられること
+- ユーザー操作で各カメラの色と幅を即時変更できること
 - world ファイル側の `<gui>` 設定がなくても利用できること
 - パネル幅変更に追従して横幅いっぱいにレイアウトされること
 - パネル内に不要なタイトル行を出さないこと
@@ -229,14 +235,14 @@ fh = fw / aspect
 - scene 取得成功/失敗
 - camera 解決成功/失敗
 - パラメータ異常
-- Marker 生成成功/失敗
+- edge visual / material 生成成功/失敗
 - 更新停止理由
 
 ログレベル目安:
 
 - INFO: 初期化成功、対象カメラ名
 - WARN: カメラ未検出、scene 未準備
-- ERROR: Marker 作成失敗、設定値不正
+- ERROR: edge visual / material 作成失敗、設定値不正
 
 ## 11. テスト要件
 
@@ -255,6 +261,8 @@ fh = fw / aspect
 - 対象カメラ移動時に Frustum が追従すること
 - チェック解除で Frustum が非表示になること
 - GUI 上に hfov / vfov / aspect / near / far が表示されること
+- GUI 上の色変更が描画に反映されること
+- GUI 上の幅変更が描画に反映されること
 - plugin アンロード時に描画が残らないこと
 
 ### 11.3 目視確認
@@ -274,6 +282,7 @@ fh = fw / aspect
 - 指定カメラの Frustum がワイヤーフレーム表示される
 - カメラ移動時に Frustum が追従する
 - near / far / FOV / aspect を変えると形状が正しく変化する
+- GUI 上の色変更と幅変更が描画へ反映される
 - 異常入力やカメラ未検出でも GUI が落ちない
 - ROS なしでも単独動作する
 

@@ -2,7 +2,7 @@
 
 Gazebo Fortress の GUI 上で、カメラの視野を frustum ワイヤーフレームとして表示する GUI plugin です。
 
-描画は `ignition::rendering::Marker` の `MT_LINE_LIST` を使い、対象カメラの pose に追従して更新されます。
+描画は 12 本の cylinder edge でワイヤーフレームを構成し、対象カメラの pose に追従して更新されます。これにより GUI 上から色と線幅を変更できます。
 
 ## 前提環境
 
@@ -69,9 +69,13 @@ world ファイル側にこの plugin 用の `<gui>` 設定を書く必要はあ
 - サイドパネルにカメラ名と topic を表示
 - チェックボックスでカメラごとの frustum 表示を ON / OFF
 - 各カメラについて `hfov` / `vfov` / `aspect_ratio` / `near` / `far` を表示
+- 各カメラについて wireframe の色を変更可能
+- 各カメラについて wireframe の幅を変更可能
 - `near_clip` / `far_clip` / `hfov` / `vfov` / `aspect_ratio` は可能な範囲で camera の SDF 情報から取得
 - `hfov` / `vfov` は度数法で表示
 - `frame_convention` は内部で `optical` と `link` を扱い分け
+
+色はプリセットスウォッチから切り替えられます。幅は `- / +` で変更でき、描画側では cylinder の直径として反映されます。
 
 ## frame_convention の意味
 
@@ -98,11 +102,19 @@ ign gazebo your_world.sdf
 
 Gazebo 起動後に GUI メニューから `Camera FOV Frustum` を追加すると、対象カメラに追従する frustum が 3D view に表示されます。
 
+各カメラカードでは次の操作ができます。
+
+- 上部クリック: そのカメラの frustum 表示 ON / OFF
+- 色スウォッチ: wireframe 色の変更
+- `width` の `- / +`: wireframe 幅の変更
+
 ## 確認ポイント
 
 - サイドパネルに world 内のカメラ一覧が表示される
 - チェックしたカメラだけ frustum が表示される
 - 各カメラカードに FOV / aspect / near / far が表示される
+- 色変更が wireframe に反映される
+- 幅変更が wireframe に反映される
 - frustum が対象カメラ位置に表示される
 - frustum がカメラ正面方向へ伸びる
 - カメラ移動に追従する

@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/Camera_FOVFrustum">
+    <file>Camera_FOVFrustum.qml</file>
+  </qresource>
+</RCC>

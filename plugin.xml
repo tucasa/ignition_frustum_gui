@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<plugin>
+  <name>Camera FOV Frustum</name>
+  <description>
+    GUI plugin that renders a camera frustum wireframe in the 3D scene.
+  </description>
+  <library path="libCamera_FOVFrustum.so"/>
+</plugin>

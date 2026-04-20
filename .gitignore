@@ -1,0 +1,35 @@
+# Build directories
+/build/
+/cmake-build-*/
+
+# CMake
+CMakeUserPresets.json
+CTestTestfile.cmake
+Testing/
+cmake_install.cmake
+compile_commands.json
+install_manifest.txt
+
+# Generated libraries / binaries
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+
+# Qt / CMake autogen
+*_autogen/
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+
+# Logs
+*.log
+
+# Editor / local tooling
+.codex
+.DS_Store
+Thumbs.db
